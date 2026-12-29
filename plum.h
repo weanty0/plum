@@ -1,3 +1,30 @@
+/*
+ * plum.h
+ * A header only library for some ppl i guess.
+ *
+ * Use cases:
+ * - a no build style build system
+ * - working with pipes / forks
+ *
+ * Example:
+ * ```c
+ * #define PLUM_IMPLEMENTATION
+ * #include "plum.h"
+ *
+ * int main(int argc, char **argv) {
+ *      PLUM_REBUILD(argc, argv);
+ *
+ *      plum_cmd_t *cmd = plum_new_cmd();
+ *      arg_add(cmd, "cc");
+ *      arg_add(cmd, "-o");
+ *      arg_add(cmd, "bah");
+ *      arg_add(cmd, "main.c");
+ *      if(!cmd_run(cmd)) return 1;
+ *      return 0;
+ * }
+ * ```
+*/
+
 #ifndef PLUM_H
 #define PLUM_H
 
@@ -23,10 +50,10 @@ typedef enum {
 
 // creates a new pipe and setting the default values
 plum_pipe_t* plum_new_pipe(void);
-int plum_cmd_add(plum_pipe_t *p, plum_cmd_t *cmd); 
+int plum_cmd_add(plum_pipe_t *p, plum_cmd_t *cmd); //TODO: implemenation
 void plum_capture(plum_pipe_t *p);
-int plum_run_pipe(plum_pipe_t *p);
-const char *plum_output(const plum_pipe_t *p);
+int plum_run_pipe(plum_pipe_t *p); //TODO: implementation
+const char *plum_output(const plum_pipe_t *p); //TODO: implementation
 void plum_free_pipe(plum_pipe_t *p);
 
 plum_cmd_t* plum_new_cmd(void);
@@ -87,6 +114,7 @@ plum_cmd_t* plum_new_cmd(void) {
 }
 
 int plum_arg_add(plum_cmd_t *cmd, const char *arg) {
+    //TODO:support multiple arguments at once.
     if (cmd->argc + 2 > cmd->cap) {
         size_t cap = cmd->cap ? cmd->cap * 2 : 8;
         char **argv = realloc(cmd->argv, cap * sizeof *argv);
@@ -213,6 +241,10 @@ void plum_rebuild(int argc, char **argv, char *src) {
 #endif // PLUM_IMPLEMENTATION
 
 #ifdef PLUM_STRIP_PREFIX
+#   define pipe_t plum_pipe_t
+#   define cmd_t plum_cmd_t
+#   define loglvl_t plum_loglvl_t
+
 #   define new_pipe plum_new_pipe
 #   define cmd_add plum_cmd_add
 #   define arg_add plum_arg_add
@@ -225,7 +257,24 @@ void plum_rebuild(int argc, char **argv, char *src) {
 #   define cmd_reset plum_cmd_reset
 #   define cmd_run_and_reset plum_cmd_run_and_reset
 #   define cmd_free plum_cmd_free
+#   define log plum_log
 
 #   define REBUILD PLUM_REBUILD
 #   define rebuild plum_rebuild
 #endif // PLUM_STRIP_PREFIX
+
+/*
+ * LICENSE - MIT License
+ *
+ * Copyright © 2026 <weanty0>
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), 
+ * to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, 
+ * and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+ * 
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+ * 
+ * THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, 
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, 
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+*/
