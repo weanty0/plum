@@ -3,15 +3,25 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
 
 typedef struct plum_cmd {
     char **argv;
-    size_t argc;
+    size_t argc, cap;
 } plum_cmd_t;
 
 typedef struct plum_pipe plum_pipe_t;
 
-// creates a new job and setting the default values
+typedef enum {
+    PLUM_INFO,
+    PLUM_WARN,
+    PLUM_ERROR,
+    PLUM_FATAL,
+    PLUM_ARG,
+} plum_loglvl_t;
+
+// creates a new pipe and setting the default values
 plum_pipe_t* plum_new_pipe(void);
 int plum_cmd_add(plum_pipe_t *p, plum_cmd_t *cmd); 
 void plum_capture(plum_pipe_t *p);
@@ -26,9 +36,28 @@ int plum_cmd_reset(plum_cmd_t *cmd);
 int plum_cmd_run_and_reset(plum_cmd_t *cmd);
 void plum_cmd_free(plum_cmd_t *cmd);
 
+// misc
+void plum_log(plum_loglvl_t lvl, const char *fmt, ...);
+
+// PLUM_REBUILD
+void plum_rebuild(int argc, char **argv, char *src);
+#define PLUM_REBUILD(argc, argv) plum_rebuild(argc, argv, __FILE__);
+
 #endif // PLUM_H
 
 #ifdef PLUM_IMPLEMENTATION
+
+#if defined(_WIN32)
+#   error "plum: window support is still todo!"
+#elif defined(__unix__) || defined(__APPLE__)
+#   include <errno.h>
+#   include <sys/types.h>
+#   include <sys/wait.h>
+#   include <sys/stat.h>
+#   include <unistd.h>
+#else
+#   error "plum: unsupported target, open an issue on gh and i might implement it"
+#endif 
 
 struct plum_pipe {
     plum_cmd_t *cmds; // cmds
@@ -40,15 +69,78 @@ struct plum_pipe {
     int error; // set to 1 if the process ran out of memory
 };
 
+// misc
+void plum_log(plum_loglvl_t lvl, const char *fmt, ...) {
+    const char *lvls[] = {"INFO", "WARN", "ERROR", "FATAL","CMD"};
+    fprintf(stderr, "[%s] ", lvls[lvl]);
+    va_list args;
+    va_start(args, fmt);
+    vfprintf(stderr, fmt, args);
+    va_end(args);
+    fputc('\n', stderr);
+}
+
 //cmd sect
 // allocating a new cmd
 plum_cmd_t* plum_new_cmd(void) {
     return calloc(1, sizeof(plum_cmd_t));
 }
 
+int plum_arg_add(plum_cmd_t *cmd, const char *arg) {
+    if (cmd->argc + 2 > cmd->cap) {
+        size_t cap = cmd->cap ? cmd->cap * 2 : 8;
+        char **argv = realloc(cmd->argv, cap * sizeof *argv);
+        if (!argv) return 1;
+        cmd->argv = argv;
+        cmd->cap = cap;
+    }
+    char *copy = strdup(arg);
+    if (!copy) return 1;
+    cmd->argv[cmd->argc++] = copy;
+    cmd->argv[cmd->argc] = NULL;
+    return 0;
+}
+
+int plum_cmd_run(plum_cmd_t *cmd) {
+    if(!cmd || cmd->argc == 0) {
+#ifndef PLUM_NO_VERBOSE
+        plum_log(PLUM_ERROR, "empty or non initialized command passed to cmd_run");
+#endif // PLUM_NO_VERBOSE
+        return 1;
+    }
+#ifndef PLUM_NO_VERBOSE
+    fprintf(stderr, "[CMD]");
+    for (size_t i = 0; i < cmd->argc; ++i) fprintf(stderr, " %s", cmd->argv[i]);
+    fputc('\n', stderr);
+#endif // PLUM_NO_VERBOSE
+
+    pid_t pid = fork();
+    if(pid<0) return -1;
+    if(pid == 0) {
+        execvp(cmd->argv[0], cmd->argv);
+        _exit(127);
+    }
+    int s;
+    while(waitpid(pid, &s, 0) < 0) {
+        if(errno != EINTR) return -1;
+    }
+    if(WIFEXITED(s)) return WEXITSTATUS(s);
+    if(WIFSIGNALED(s)) return 128 + WTERMSIG(s);
+#ifndef PLUM_NO_VERBOSE
+    plum_log(PLUM_FATAL, "even god doesn't understand what went wrong.");
+#endif
+    return -1;
+}
+
 int plum_cmd_reset(plum_cmd_t *cmd) {
     cmd->argc = 0;
     if (cmd->argv) cmd->argv[0] = NULL;
+    return 0;
+}
+
+int plum_cmd_run_and_reset(plum_cmd_t *cmd) {
+    if (plum_cmd_run(cmd) != 0) return 1;
+    plum_cmd_reset(cmd);
     return 0;
 }
 
@@ -63,7 +155,7 @@ void plum_cmd_free(plum_cmd_t *cmd) {
 //pipe sect
 // allocating a new pipe
 plum_pipe_t* plum_new_pipe(void) {
-    return calloc(1, sizeof(plum_job_t));
+    return calloc(1, sizeof(plum_pipe_t));
 }
 
 // freeing up the pipe
@@ -81,11 +173,42 @@ void plum_capture(plum_pipe_t *p) {
     } else if (p->capture_f == 1) {
         p->capture_f = 0;
     } else {
-        #ifndef PLUM_NO_VERBOSE
-            printf("[E] %d is not a valid value for p->capture_f!\n", p->capture_f);
-        #endif // PLUM_NO_VERBOSE
+#ifndef PLUM_NO_VERBOSE
+        plum_log(PLUM_ERROR, "%d is not a valid value for capture_f", p->capture_f);
+#endif // PLUM_NO_VERBOSE
     }
 }
+
+#ifndef PLUM_NO_REBUILD
+
+void plum_rebuild(int argc, char **argv, char *src) {
+    struct stat s, b;
+    if (stat(src, &s) != 0 || stat(argv[0], &b) != 0) return;
+    if (s.st_mtime <= b.st_mtime) return;
+    char old[4096];
+    snprintf(old, sizeof old, "%s.old", argv[0]);
+    if(rename(argv[0], old) != 0) exit(1);
+    
+    plum_cmd_t *cmd = plum_new_cmd();
+    if(!cmd || plum_arg_add(cmd, "cc") || plum_arg_add(cmd, "-o") || plum_arg_add(cmd, argv[0]) || plum_arg_add(cmd, src) || plum_cmd_run(cmd) != 0) {
+        rename(old, argv[0]); // restore if oopsie
+#ifndef PLUM_NO_VERBOSE
+        plum_log(PLUM_FATAL, "recompilation failed!");
+#endif // PLUM_NO_VERBOSE
+        exit(1);
+    }
+    plum_cmd_reset(cmd);
+    for(int i = 0; i < argc; ++i) {
+        if(plum_arg_add(cmd, argv[i])) exit(1);
+    }
+    //finally running this cheese
+    int code = plum_cmd_run(cmd);
+    plum_cmd_free(cmd);
+    exit(code < 0 ? 1 : code);
+}
+
+#endif // PLUM_NO_REBUILD
+
 
 #endif // PLUM_IMPLEMENTATION
 
@@ -102,4 +225,7 @@ void plum_capture(plum_pipe_t *p) {
 #   define cmd_reset plum_cmd_reset
 #   define cmd_run_and_reset plum_cmd_run_and_reset
 #   define cmd_free plum_cmd_free
+
+#   define REBUILD PLUM_REBUILD
+#   define rebuild plum_rebuild
 #endif // PLUM_STRIP_PREFIX
