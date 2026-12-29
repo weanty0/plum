@@ -9,15 +9,15 @@ typedef struct plum_cmd {
     size_t argc;
 } plum_cmd_t;
 
-typedef struct plum_job plum_job_t;
+typedef struct plum_pipe plum_pipe_t;
 
 // creates a new job and setting the default values
-plum_job_t* plum_new_job(void);
-int plum_cmd_add(plum_job_t *p, plum_cmd_t *cmd); 
-void plum_capture(plum_job_t *p);
-int plum_run_job(plum_job_t *p);
-const char *plum_output(const plum_job_t *p);
-void plum_free_job(plum_job_t *p);
+plum_pipe_t* plum_new_pipe(void);
+int plum_cmd_add(plum_pipe_t *p, plum_cmd_t *cmd); 
+void plum_capture(plum_pipe_t *p);
+int plum_run_pipe(plum_pipe_t *p);
+const char *plum_output(const plum_pipe_t *p);
+void plum_free_pipe(plum_pipe_t *p);
 
 plum_cmd_t* plum_new_cmd(void);
 int plum_arg_add(plum_cmd_t *cmd, const char *arg);
@@ -30,7 +30,7 @@ void plum_cmd_free(plum_cmd_t *cmd);
 
 #ifdef PLUM_IMPLEMENTATION
 
-struct plum_job {
+struct plum_pipe {
     plum_cmd_t *cmds; // cmds
     size_t cmdc;  // cmds count
     int capture_f; // capture flag 0 is the default value -> 0(off) 1(on)
@@ -60,14 +60,14 @@ void plum_cmd_free(plum_cmd_t *cmd) {
     free(cmd);
 } 
 
-//job sect
-// allocating a new job
-plum_job_t* plum_new_job(void) {
+//pipe sect
+// allocating a new pipe
+plum_pipe_t* plum_new_pipe(void) {
     return calloc(1, sizeof(plum_job_t));
 }
 
-// freeing up the job
-void plum_free_job(plum_job_t *p) {
+// freeing up the pipe
+void plum_free_pipe(plum_pipe_t *p) {
     if (!p) return;
     free(p->cmds);
     free(p->output);
@@ -75,7 +75,7 @@ void plum_free_job(plum_job_t *p) {
 }
 
 // capture flag toggle
-void plum_capture(plum_job_t *p) {
+void plum_capture(plum_pipe_t *p) {
     if (p->capture_f == 0) {
         p->capture_f = 1;
     } else if (p->capture_f == 1) {
@@ -90,13 +90,13 @@ void plum_capture(plum_job_t *p) {
 #endif // PLUM_IMPLEMENTATION
 
 #ifdef PLUM_STRIP_PREFIX
-#   define new_job plum_new_job
+#   define new_pipe plum_new_pipe
 #   define cmd_add plum_cmd_add
 #   define arg_add plum_arg_add
 #   define capture plum_capture
-#   define run_job plum_run_job
+#   define run_pipe plum_run_pipe
 #   define output plum_output
-#   define free_job plum_free_job
+#   define free_pipe plum_free_pipe
 #   define new_cmd plum_new_cmd
 #   define cmd_run plum_cmd_run
 #   define cmd_reset plum_cmd_reset
